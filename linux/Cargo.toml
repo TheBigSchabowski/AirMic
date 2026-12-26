@@ -1,0 +1,28 @@
+[package]
+name = "airmic"
+version = "0.1.0"
+edition = "2024"
+description = "Android-Handy als kabelloses Mikrofon unter Linux (PipeWire)"
+
+[dependencies]
+base64 = "0.23.1"
+gethostname = "1.1.0"
+hound = "3.5.1"
+if-addrs = "0.16.0"
+mdns-sd = "0.23.1"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem", "crypto"] }
+ring = "0.17.14"
+rtrb = "0.4.1"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.4.0", features = ["blocking"] }
+libc = "0.2.192"
+pipewire = { version = "0.10.1", features = ["v0_3_49"] }

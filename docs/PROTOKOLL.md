@@ -1,0 +1,51 @@
+# AirMic-Protokoll, Version 1
+
+Der PC ist Server, das Handy verbindet sich. TCP und UDP benutzen denselben Port (Standard 47130).
+Binärdaten in Text sind Base64url ohne Auffüllzeichen.
+
+## Finden
+
+mDNS-Dienst `_airmic._tcp` mit TXT `id` (die ersten 16 Zeichen des Zertifikat-Fingerabdrucks) und `v=1`.
+Die Kennung ist nur ein Hinweis, echt ist der PC erst nach der Zertifikatsprüfung.
+
+## Koppeln
+
+QR-Code: `airmic://pair?v=1&fp=…&t=…&p=…&h=…&n=…`
+
+| Feld | Bedeutung |
+|---|---|
+| `fp` | SHA-256 des Zertifikats (DER) |
+| `t` | Einmal-Code, 128 Bit, 5 Minuten gültig |
+| `p`, `h`, `n` | Port, IPv4-Adressen mit Komma getrennt, Rechnername |
+
+Das Handy meldet sich mit dem Einmal-Code an und erhält ein dauerhaftes Geheimnis (256 Bit). Der PC
+speichert davon nur den Hash.
+
+## Steuerkanal
+
+TLS 1.3. Das Handy akzeptiert genau das Zertifikat aus dem QR-Code. Nachrichten sind JSON, eine je Zeile.
+
+| Richtung | Nachricht |
+|---|---|
+| Handy | `hello`: `proto`, `device_id`, `name`, `muted`, dazu `pair_token` oder `secret` |
+| PC | `welcome`: `name`, `udp_port`, `session`, `key`, nach dem Koppeln `secret` |
+| PC | `error`: `code` = `unpaired`, `pairing_invalid`, `version`, `bad_request` |
+| Handy | `ping` alle 2 s: `t`, `rtt_us` |
+| PC | `pong`: `t`, `latency_ms`, `loss_percent`, `in_use` |
+| Handy / PC | `muted` / `set_muted`: `muted` |
+| Handy / PC | `bye`; vom PC mit `code` = `replaced`, `disabled`, `unpaired` |
+
+Ohne Lebenszeichen gilt die Verbindung nach 7 s als beendet. Eine neue Anmeldung ersetzt die alte.
+
+## Audiopaket (UDP, 512 Byte)
+
+| Byte | Inhalt |
+|---|---|
+| 0–3 | `A` `M`, Version 1, Codec 1 (PCM, 16 Bit, Little Endian) |
+| 4–7 | Sitzung, Big Endian |
+| 8–15 | Paketnummer ab 0, Big Endian |
+| 16–495 | 240 Samples (5 ms, 48 kHz, Mono), verschlüsselt |
+| 496–511 | GCM-Prüfsumme |
+
+AES-256-GCM mit dem Schlüssel aus `welcome`. Nonce: vier Nullbytes und die Paketnummer. Der Kopf ist
+mitgeschützt. Wiederholte Pakete werden verworfen. Bei Stummschaltung sendet das Handy nichts.

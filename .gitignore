@@ -1,0 +1,15 @@
+target/
+build/
+dist/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+.DS_Store
+local.properties
+*.apk
+*.aab
+# Signier-Material gehört nie ins Repo.
+*.jks
+*.keystore
+*.pass

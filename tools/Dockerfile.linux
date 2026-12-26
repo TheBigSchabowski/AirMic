@@ -1,0 +1,11 @@
+# Baut und testet den Linux-Empfänger. Ubuntu 24.04, damit das Paket ab PipeWire 1.0 läuft.
+FROM ubuntu:24.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential pkg-config clang libclang-dev libpipewire-0.3-dev curl ca-certificates dpkg-dev \
+      pipewire pipewire-bin pipewire-pulse wireplumber pulseaudio-utils dbus dbus-x11 python3 \
+ && rm -rf /var/lib/apt/lists/*
+# Ohne systemd-logind beendet sich WirePlumber wegen seiner Bluetooth-Überwachung sofort wieder.
+RUN sed -i 's/\["with-logind"\] = true/["with-logind"] = false/' /usr/share/wireplumber/bluetooth.lua.d/*.lua
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.98.0
+ENV PATH="/root/.cargo/bin:${PATH}"
+WORKDIR /src
