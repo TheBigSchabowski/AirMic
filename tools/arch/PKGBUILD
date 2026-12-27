@@ -1,7 +1,7 @@
 # Maintainer: TheBigSchabowski <259394235+TheBigSchabowski@users.noreply.github.com>
 # Baut AirMic aus dem Release-Tag: makepkg -s
 pkgname=airmic
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Android-Handy als kabelloses Mikrofon (PipeWire)"
 arch=('x86_64')

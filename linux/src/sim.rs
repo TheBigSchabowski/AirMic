@@ -90,6 +90,7 @@ pub fn run(code: &str, seconds: u64) -> io::Result<()> {
         pair_token: Some(field("t")?),
         secret: None,
         muted: false,
+        standby: false,
     };
     send(&mut tls, hello)?;
     let mut line = String::new();

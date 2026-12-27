@@ -1,6 +1,6 @@
 [package]
 name = "airmic-window"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Fenster für AirMic: Handys koppeln und verwalten"
 license = "MIT"

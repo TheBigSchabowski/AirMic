@@ -51,7 +51,8 @@ impl Pairing {
         );
         let app = text("");
         app.set_markup(
-            "Noch keine App auf dem Handy? <a href=\"https://github.com/TheBigSchabowski/AirMic/releases/latest\">Hier gibt es sie.</a>",
+            "Für einen Mac: „Code kopieren“ und dort in AirMic einfügen.\n\
+             Noch keine App? <a href=\"https://github.com/TheBigSchabowski/AirMic/releases/latest\">Hier gibt es sie.</a>",
         );
         app.add_css_class("caption");
         help.add_css_class("caption");

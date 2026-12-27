@@ -1,6 +1,6 @@
 # AirMic
 
-Das Android-Handy als kabelloses Mikrofon unter Linux. Ein Schalter auf dem Handy, fertig: Am PC
+Das Android-Handy oder der Mac als kabelloses Mikrofon unter Linux. Ein Schalter auf dem Handy, fertig: Am PC
 erscheint „AirMic (Handy)“ als zusätzlicher Audioeingang in Discord, OBS und allen anderen Programmen.
 Alles bleibt im lokalen Netz, ohne Cloud, Konto oder Telemetrie.
 
@@ -10,6 +10,7 @@ Alles bleibt im lokalen Netz, ohne Cloud, Konto oder Telemetrie.
 - **Mehrere Handys:** koppeln, umbenennen, einzeln in der Lautstärke anpassen, entfernen. Eines ist aktiv,
   das zuletzt eingeschaltete übernimmt.
 - **Verschlüsselt:** Steuerung und Ton, und nur gekoppelte Handys kommen durch.
+- **Mac als Ersatz:** Ist das Handy leer oder aus, springt ein gekoppelter Mac als Mikrofon ein.
 - **Findet sich selbst wieder**, auch nach Neustarts und mit neuen IP-Adressen.
 
 ## Einrichten
@@ -19,14 +20,23 @@ Nötig ist PipeWire ab 1.0, also zum Beispiel Ubuntu ab 24.04 oder ein aktuelles
 
 **Ubuntu, Debian**
 
-    sudo apt install ./airmic_0.2.0_amd64.deb
+    sudo apt install ./airmic_0.3.0_amd64.deb
 
 **Arch Linux**
 
-    sudo pacman -U ./airmic-0.2.0-1-x86_64.pkg.tar.zst
+    sudo pacman -U ./airmic-0.3.0-1-x86_64.pkg.tar.zst
 
 **Android** (ab Version 10): APK installieren. Dann am PC **AirMic** öffnen, auf „Koppeln“ klicken und den
 Code mit der App scannen.
+
+**Mac** (ab macOS 13, Apple Silicon und Intel): `AirMic-0.3.0.dmg` öffnen und AirMic nach „Programme“ ziehen. Die App
+ist nicht von Apple beglaubigt. Beim ersten Start blockt macOS sie deshalb; erlauben lässt sie sich unter
+*Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“*. Danach am PC „Koppeln“ und „Code kopieren“
+wählen, den Code am Mac einfügen und die Fragen nach Mikrofon und lokalem Netzwerk erlauben.
+
+AirMic sitzt am Mac in der Menüleiste und wartet, solange ein Handy verbunden ist. Fällt es aus, übernimmt der Mac
+nach einigen Sekunden, „Jetzt übernehmen“ holt das Mikrofon sofort. Der Mac muss wach und aufgeklappt sein; am
+Netzteil hält AirMic ihn wach, solange er das Mikrofon ist. PC und Mac brauchen beide mindestens 0.3.
 
 Mit aktiver Firewall muss das Heimnetz an Port 47130 dürfen. Bei `ufw`, mit deinem eigenen Netz:
 
@@ -73,6 +83,7 @@ freigeben. Details: [docs/PROTOKOLL.md](docs/PROTOKOLL.md).
 | `linux/` | Empfänger in Rust. `engine.rs` ist der Kern: Puffer, Verlustüberdeckung, Taktausgleich |
 | `linux/window/` | Fenster mit GTK 4 und libadwaita, spricht nur über einen Unix-Socket mit dem Empfänger |
 | `android/` | App in Kotlin und Compose |
+| `mac/` | Mac als Mikrofon: Menüleisten-App in Swift |
 | `tools/` | Build, PipeWire-Test und Pakete |
 
     cd linux && cargo test --release        # läuft auch auf dem Mac, simuliert 2 × 8 Stunden
@@ -80,6 +91,7 @@ freigeben. Details: [docs/PROTOKOLL.md](docs/PROTOKOLL.md).
     ../tools/install.sh target/release ~/.local
     ./tools/build-linux.sh                  # baut und testet auf $HOST, Ergebnis in dist/linux
     cd android && ./gradlew assembleDebug
+    ./tools/build-mac.sh                    # am Mac, die Command Line Tools reichen
 
 Ohne Linux testen: `airmic run --sink wav:test.wav` nimmt auf, was das Handy sendet, und `airmic sim CODE`
 spielt ein Handy.
