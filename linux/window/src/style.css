@@ -1,0 +1,18 @@
+.mic {
+  min-width: 104px;
+  min-height: 104px;
+  border-radius: 9999px;
+  color: white;
+  background: #5e6a74;
+  transition: background 200ms;
+}
+.mic.live { background: #1f9d68; }
+.mic.waiting { background: #2f7d9a; }
+.mic.muted { background: #b7791f; }
+.mic image { -gtk-icon-size: 48px; }
+
+levelbar.sound > trough { min-height: 8px; }
+levelbar.sound > trough > block { min-height: 8px; border-radius: 9999px; }
+levelbar.sound > trough > block.filled { background: #1f9d68; }
+
+.qr { background: white; border-radius: 12px; }

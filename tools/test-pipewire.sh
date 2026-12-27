@@ -53,18 +53,30 @@ timeout 11 "${REC[@]}" "$WORK/c.wav"
 python3 -I "$CHECK" "$WORK/c.wav" && ok "Ton sauber bei großen Blöcken" || bad "Ton sauber bei großen Blöcken"
 wait $SIM
 
-echo "3. Handy weg"
+echo "3. Mikrofon nur bei Bedarf"
+json() { "$AIRMIC" status --json | python3 -I -c "import json,sys; print(json.load(sys.stdin)['$1'])"; }
+CODE=$("$AIRMIC" pair | tail -1)
+"$AIRMIC" sim "$CODE" 9 >"$WORK/sim.log" 2>&1 & SIM=$!
+sleep 1; COUNT=$(json packets_received); sleep 1
+check "ohne Zuhörer sendet das Handy nichts" '[ "$(json packets_received)" = "$COUNT" ] && [ "$(json listening)" = False ]'
+timeout 2 "${REC[@]}" --latency-msec=20 "$WORK/d.wav"
+check "mit Zuhörer sendet es" '[ "$(json packets_received)" -gt "$((COUNT + 200))" ]'
+sleep 2.5; COUNT=$(json packets_received); sleep 0.5
+check "danach wieder nichts" '[ "$(json packets_received)" = "$COUNT" ]'
+wait $SIM
+
+echo "4. Handy weg"
 sleep 1
 check "Mikrofon bleibt bestehen" present
 timeout 3 "${REC[@]}" --latency-msec=20 "$WORK/b.wav"
 check "liefert Stille statt nichts" 'python3 -I "$CHECK" "$WORK/b.wav" --silent'
 
-echo "4. PipeWire-Neustart"
+echo "5. PipeWire-Neustart"
 kill $PP $WP $PW; wait $PP $WP $PW 2>/dev/null; sleep 1; audio_up
 check "Mikrofon meldet sich wieder an" "until_true present"
 check "Standardgeräte unverändert" '[ "$(defaults)" = "$BEFORE" ]'
 
-echo "5. Ende"
+echo "6. Ende"
 "$AIRMIC" quit; until_true "! kill -0 $AM 2>/dev/null"
 check "beendet sich sauber" "! kill -0 $AM 2>/dev/null"
 check "Mikrofon ist weg" "! present"

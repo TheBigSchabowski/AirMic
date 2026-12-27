@@ -1,5 +1,6 @@
 mod engine;
 mod ipc;
+mod launch;
 mod protocol;
 mod server;
 mod shared;
@@ -18,11 +19,15 @@ const HELP: &str = "\
 AirMic – das Android-Handy als kabelloses Mikrofon
 
   airmic [run]          Empfänger starten (Tray-Symbol und virtuelles Mikrofon)
+  airmic window         Fenster öffnen
   airmic pair           QR-Code zum Koppeln eines Handys anzeigen
   airmic status         Zustand und Messwerte (--json für Skripte)
   airmic mute|unmute    Mikrofon stummschalten
   airmic on|off         Empfänger ein- oder ausschalten
-  airmic unpair <ID>    Kopplung aufheben (IDs stehen in 'airmic status')
+  airmic on-demand on|off     Handymikrofon nur öffnen, wenn ein Programm zuhört
+  airmic rename <ID> <NAME>   Handy umbenennen (IDs stehen in 'airmic status')
+  airmic gain <ID> <DEZIBEL>  Lautstärke eines Handys, -20 bis 20
+  airmic unpair <ID>    Kopplung aufheben
   airmic quit           Laufenden Empfänger beenden
 
 Fehlersuche:
@@ -32,6 +37,12 @@ Fehlersuche:
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Rust ignoriert SIGPIPE; `airmic status | head` würde deshalb mit einer Panik enden. Der
+    // Empfänger selbst braucht das Ignorieren, er darf an einer toten Verbindung nicht sterben.
+    #[cfg(target_os = "linux")]
+    if !matches!(args.as_slice(), [] | ["run", ..] | ["sim", ..]) {
+        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+    }
     let result = match args.as_slice() {
         [] | ["run"] => run(None),
         ["run", "--sink", sink] => run(Some(sink)),
@@ -39,6 +50,10 @@ fn main() -> ExitCode {
         ["status"] => status(),
         ["status", "--json"] => ipc::ask("status").map(|reply| println!("{reply}")).map_err(text),
         ["mute" | "unmute" | "on" | "off" | "quit"] => ipc::ask(args[0]).map(|_| ()).map_err(text),
+        ["window"] => launch::open_window(&[], None).map_err(|error| format!("Fenster nicht verfügbar: {error}")),
+        ["on-demand", state @ ("on" | "off")] => tell(&format!("on-demand {state}")),
+        ["rename", id, name @ ..] if !name.is_empty() => tell(&format!("rename {id} {}", name.join(" "))),
+        ["gain", id, db] => tell(&format!("gain {id} {db}")),
         ["unpair", id] => ipc::ask(&format!("unpair {id}")).map(|_| ()).map_err(text),
         ["sim", code] => sim::run(code, 10).map_err(text),
         ["sim", code, seconds] => match seconds.parse() {
@@ -64,6 +79,14 @@ fn main() -> ExitCode {
     }
 }
 
+/// Befehl ohne Ergebnis: alles außer „ok“ ist eine Fehlermeldung.
+fn tell(command: &str) -> Result<(), String> {
+    match ipc::ask(command).map_err(text)?.as_str() {
+        "ok" => Ok(()),
+        problem => Err(problem.into()),
+    }
+}
+
 fn text(error: std::io::Error) -> String {
     error.to_string()
 }
@@ -73,7 +96,7 @@ fn run(sink: Option<&str>) -> Result<(), String> {
     let shared = Arc::new(Shared::new(store));
     ipc::serve(shared.clone()).map_err(text)?;
     let (packets, input) = rtrb::RingBuffer::new(512);
-    let engine = engine::Engine::new(input, shared.engine.clone(), shared.muted.clone());
+    let engine = engine::Engine::new(input, shared.engine.clone(), shared.muted.clone(), shared.volume.clone());
     let engine = Arc::new(Mutex::new(engine));
     server::start(shared.clone(), packets).map_err(text)?;
 
@@ -129,22 +152,25 @@ fn pair() -> Result<(), String> {
 
 fn status() -> Result<(), String> {
     let reply = ipc::ask("status").map_err(text)?;
-    let status: Status = serde_json::from_str(&reply).map_err(|error| error.to_string())?;
+    let status: Status = serde_json::from_str(&reply)
+        .map_err(|_| "Im Hintergrund läuft noch eine andere Version. Neu starten: airmic quit, dann airmic run")?;
     let yes = |value: bool| if value { "ja" } else { "nein" };
     println!("Empfänger aktiv:      {}", yes(status.enabled));
     println!("Virtuelles Mikrofon:  {}", if status.microphone_ready { "bereit" } else { "nicht angemeldet" });
     println!("Wird aufgenommen:     {}", yes(status.in_use));
     println!("Handy:                {}", status.phone.as_deref().unwrap_or("nicht verbunden"));
+    println!("Mikrofon bei Bedarf:  {}", yes(status.on_demand));
     if status.phone.is_some() {
+        println!("Handy nimmt auf:      {}", yes(status.listening && !status.muted));
         println!("Stumm:                {}", yes(status.muted));
-        println!("Pegel:                {} %", status.level_percent);
+        println!("Pegel:                {:.0} %", status.level_percent);
         println!("Latenz (geschätzt):   {:.0} ms, ohne Aufnahmeweg im Handy", status.latency_ms);
         println!("Pufferziel:           {:.0} ms", status.buffer_target_ms);
         println!("Paketverlust:         {:.1} %", status.loss_percent);
         println!("Taktausgleich:        {} ppm", status.clock_drift_ppm);
     }
-    for (id, name) in status.paired {
-        println!("Gekoppelt:            {name} ({id})");
+    for device in status.paired {
+        println!("Gekoppelt:            {} ({}), {:+.0} dB", device.name, device.id, device.gain_db);
     }
     Ok(())
 }

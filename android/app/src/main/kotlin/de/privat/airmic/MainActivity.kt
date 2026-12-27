@@ -1,4 +1,4 @@
-package com.example.airmic
+package de.privat.airmic
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -65,6 +65,7 @@ import kotlin.math.roundToInt
 
 private val Green = Color(0xFF2FBF7F)
 private val Amber = Color(0xFFE5B23C)
+private val Ready = Color(0xFF3E9BBF)
 private val Idle = Color(0xFF2A3138)
 
 private val Colors = darkColorScheme(
@@ -152,6 +153,14 @@ private fun AirMic() {
                 },
                 style = MaterialTheme.typography.bodyLarge,
             )
+            if (state.link == Link.Connected && !state.listening && !state.muted) {
+                Text(
+                    "Das Mikrofon ist aus, bis am PC ein Programm zuhört.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
             PowerButton(state) { if (state.link == Link.Off) switchOn() else MicService.stop(context) }
             LevelBar()
             if (state.link != Link.Off) {
@@ -180,7 +189,7 @@ private fun Pairing(onCode: (String) -> Unit) {
     }
     Spacer(Modifier.height(24.dp))
     Text(
-        "Klicke am Linux-PC im AirMic-Symbol auf „Handy koppeln …“ und scanne den angezeigten Code.",
+        "Öffne AirMic am Linux-PC, klicke auf „Koppeln“ und scanne den angezeigten Code.",
         textAlign = TextAlign.Center,
         modifier = Modifier.widthIn(max = 360.dp),
     )
@@ -216,7 +225,8 @@ private fun PowerButton(state: MicState, onClick: () -> Unit) {
         when {
             state.link == Link.Off -> Idle
             state.link == Link.Searching || state.muted -> Amber
-            else -> Green
+            state.recording -> Green
+            else -> Ready
         },
         label = "Farbe",
     )
@@ -237,7 +247,8 @@ private fun PowerButton(state: MicState, onClick: () -> Unit) {
                 when {
                     state.link == Link.Off -> "AUS"
                     state.muted -> "STUMM"
-                    else -> "AN"
+                    state.recording || state.link == Link.Searching -> "AN"
+                    else -> "BEREIT"
                 },
                 color = content,
                 style = MaterialTheme.typography.titleMedium,

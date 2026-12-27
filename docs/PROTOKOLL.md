@@ -28,12 +28,16 @@ TLS 1.3. Das Handy akzeptiert genau das Zertifikat aus dem QR-Code. Nachrichten 
 | Richtung | Nachricht |
 |---|---|
 | Handy | `hello`: `proto`, `device_id`, `name`, `muted`, dazu `pair_token` oder `secret` |
-| PC | `welcome`: `name`, `udp_port`, `session`, `key`, nach dem Koppeln `secret` |
+| PC | `welcome`: `name`, `udp_port`, `session`, `key`, `listen`, nach dem Koppeln `secret` |
+| PC | `listen`: `active`, sobald ein Programm zuhört oder damit aufhört |
 | PC | `error`: `code` = `unpaired`, `pairing_invalid`, `version`, `bad_request` |
 | Handy | `ping` alle 2 s: `t`, `rtt_us` |
 | PC | `pong`: `t`, `latency_ms`, `loss_percent`, `in_use` |
 | Handy / PC | `muted` / `set_muted`: `muted` |
 | Handy / PC | `bye`; vom PC mit `code` = `replaced`, `disabled`, `unpaired` |
+
+`listen` gibt es seit 0.2. Ist es `false`, öffnet das Handy sein Mikrofon nicht und schickt keinen Ton. Fehlt das
+Feld, nimmt es immer auf. Ältere Apps übergehen die Nachricht, darum bleibt es bei Version 1.
 
 Ohne Lebenszeichen gilt die Verbindung nach 7 s als beendet. Eine neue Anmeldung ersetzt die alte.
 
@@ -48,4 +52,5 @@ Ohne Lebenszeichen gilt die Verbindung nach 7 s als beendet. Eine neue Anmeldung
 | 496–511 | GCM-Prüfsumme |
 
 AES-256-GCM mit dem Schlüssel aus `welcome`. Nonce: vier Nullbytes und die Paketnummer. Der Kopf ist
-mitgeschützt. Wiederholte Pakete werden verworfen. Bei Stummschaltung sendet das Handy nichts.
+mitgeschützt. Wiederholte Pakete werden verworfen. Bei Stummschaltung und ohne Zuhörer sendet das
+Handy nichts, die Paketnummer läuft danach ohne Lücke weiter.

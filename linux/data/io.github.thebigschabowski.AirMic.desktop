@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=AirMic
+Comment=Handy als kabelloses Mikrofon
+Exec=airmic-window
+Icon=io.github.thebigschabowski.AirMic
+Categories=AudioVideo;Audio;
+Keywords=Mikrofon;Handy;Android;Mic;
+StartupNotify=true
+Actions=pair;
+
+[Desktop Action pair]
+Name=Handy koppeln
+Exec=airmic-window --pair

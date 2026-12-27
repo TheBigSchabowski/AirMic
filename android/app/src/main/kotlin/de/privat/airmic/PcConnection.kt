@@ -1,4 +1,4 @@
-package com.example.airmic
+package de.privat.airmic
 
 import android.annotation.SuppressLint
 import android.net.Network
@@ -29,6 +29,9 @@ class PcConnection private constructor(
     val pcName: String = welcome.getString("name")
     /** Nur nach einer Kopplung gesetzt. */
     val newSecret: String? = welcome.optString("secret").takeIf { it.isNotEmpty() }
+
+    /** Soll gleich aufgenommen werden? PCs vor 0.2 schicken das nicht und wollen immer Ton. */
+    val listen: Boolean = welcome.optBoolean("listen", true)
 
     private val sealer = PacketSealer(welcome.getLong("session").toInt(), Protocol.decode(welcome.getString("key")))
     private val udp = DatagramSocket().also { network?.bindSocket(it) }

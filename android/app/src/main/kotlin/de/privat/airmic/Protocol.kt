@@ -1,4 +1,4 @@
-package com.example.airmic
+package de.privat.airmic
 
 import android.util.Base64
 import java.nio.ByteBuffer

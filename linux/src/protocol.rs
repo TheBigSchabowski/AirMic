@@ -56,6 +56,14 @@ pub enum FromPc {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         secret: Option<String>,
+        /// Soll das Handy gleich aufnehmen? Siehe `Listen`.
+        #[serde(default = "yes")]
+        listen: bool,
+    },
+    /// Ein Programm hört zu (oder nicht mehr): Mikrofon öffnen oder schließen.
+    /// Handys vor 0.2 kennen das nicht und nehmen immer auf.
+    Listen {
+        active: bool,
     },
     Error {
         code: String,
@@ -72,6 +80,10 @@ pub enum FromPc {
     Bye {
         code: String,
     },
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub fn random<const N: usize>() -> [u8; N] {

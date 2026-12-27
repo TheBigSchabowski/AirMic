@@ -14,6 +14,9 @@ pub struct Paired {
     pub name: String,
     /// Nur der Hash: Wer diese Datei liest, kann sich damit nicht als Handy ausgeben.
     pub secret_sha256: String,
+    /// Lautstärke am PC, zusätzlich zur Verstärkung in der App.
+    #[serde(default)]
+    pub gain_db: f32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -24,12 +27,20 @@ pub struct Config {
     /// Gewünschte PipeWire-Blockgröße, etwa "256/48000". Leer = AirMic redet nicht mit,
     /// damit das Audio-Interface seine Einstellung behält.
     pub node_latency: String,
+    /// Das Handy nimmt nur auf, solange am PC ein Programm zuhört.
+    pub on_demand: bool,
     pub paired: Vec<Paired>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { enabled: true, port: DEFAULT_PORT, node_latency: String::new(), paired: Vec::new() }
+        Config {
+            enabled: true,
+            port: DEFAULT_PORT,
+            node_latency: String::new(),
+            on_demand: true,
+            paired: Vec::new(),
+        }
     }
 }
 

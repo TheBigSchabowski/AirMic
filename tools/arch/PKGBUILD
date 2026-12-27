@@ -1,0 +1,40 @@
+# Maintainer: TheBigSchabowski <259394235+TheBigSchabowski@users.noreply.github.com>
+# Baut AirMic aus dem Release-Tag: makepkg -s
+pkgname=airmic
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Android-Handy als kabelloses Mikrofon (PipeWire)"
+arch=('x86_64')
+url="https://github.com/TheBigSchabowski/AirMic"
+license=('MIT')
+depends=('glib2' 'glibc' 'cairo' 'gtk4' 'libadwaita' 'libgcc' 'libpipewire' 'pipewire' 'xdg-utils')
+makedepends=('cargo' 'clang' 'git')
+optdepends=('wireplumber: Verwaltung der Audiogeräte')
+options=('!lto' '!debug')
+source=("git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+_env() {
+  export CARGO_TARGET_DIR="$srcdir/target"
+  # Keine Pfade des Build-Rechners im Programm.
+  export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$srcdir=/build"
+  export CFLAGS="$CFLAGS -ffile-prefix-map=${CARGO_HOME:-$HOME/.cargo}=/cargo -ffile-prefix-map=$srcdir=/build"
+}
+
+build() {
+  cd AirMic/linux
+  _env
+  cargo build --release --locked --workspace
+}
+
+check() {
+  cd AirMic/linux
+  _env
+  cargo test --release --locked
+}
+
+package() {
+  AirMic/tools/install.sh target/release "$pkgdir/usr"
+  install -Dm644 AirMic/LICENSE "$pkgdir/usr/share/licenses/airmic/LICENSE"
+  install -Dm644 AirMic/README.md "$pkgdir/usr/share/doc/airmic/README.md"
+}

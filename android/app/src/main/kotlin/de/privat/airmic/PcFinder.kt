@@ -1,4 +1,4 @@
-package com.example.airmic
+package de.privat.airmic
 
 import android.content.Context
 import android.net.nsd.NsdManager

@@ -49,10 +49,34 @@ fn answer(shared: &Shared, stream: UnixStream) -> io::Result<()> {
             shared.store.update(|config| config.enabled = command == "on");
             "ok".into()
         }
+        "pair-cancel" => {
+            shared.cancel_pairing();
+            "ok".into()
+        }
+        "on-demand" => {
+            shared.store.update(|config| config.on_demand = argument == "on");
+            "ok".into()
+        }
+        "autostart" => match crate::launch::set_autostart(argument == "on") {
+            Ok(()) => "ok".into(),
+            Err(error) => format!("Autostart nicht geändert: {error}"),
+        },
         "unpair" => {
             shared.unpair(argument);
             "ok".into()
         }
+        "rename" => {
+            let (id, name) = argument.split_once(' ').unwrap_or((argument, ""));
+            shared.rename(id, name);
+            "ok".into()
+        }
+        "gain" => match argument.split_once(' ').and_then(|(id, db)| Some((id, db.parse().ok()?))) {
+            Some((id, db)) => {
+                shared.set_gain(id, db);
+                "ok".into()
+            }
+            None => "Aufruf: gain ID DEZIBEL".into(),
+        },
         "quit" => {
             shared.quit.store(true, Relaxed);
             "ok".into()
