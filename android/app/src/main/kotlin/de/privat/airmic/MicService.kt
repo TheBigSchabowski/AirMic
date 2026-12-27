@@ -182,7 +182,7 @@ class MicService : Service() {
             "unpaired" -> "Der PC kennt dieses Handy nicht mehr. Bitte neu koppeln."
             "pairing_invalid" -> "Der Kopplungscode ist abgelaufen. Bitte neu scannen."
             "version" -> "App und PC-Programm passen nicht zusammen. Bitte beide aktualisieren."
-            "replaced" -> "Ein anderes Handy hat die Verbindung übernommen."
+            "replaced" -> "Ein anderes Gerät hat die Verbindung übernommen."
             else -> return false
         }
         if (code == "unpaired" || code == "pairing_invalid") settings.forgetPc()

@@ -33,6 +33,9 @@ pub enum FromPhone {
         secret: Option<String>,
         #[serde(default)]
         muted: bool,
+        /// Ersatzmikrofon: übernimmt nur, wenn gerade kein anderes Gerät verbunden ist.
+        #[serde(default)]
+        standby: bool,
     },
     Ping {
         t: i64,

@@ -1,6 +1,6 @@
 # AirMic-Protokoll, Version 1
 
-Der PC ist Server, das Handy verbindet sich. TCP und UDP benutzen denselben Port (Standard 47130).
+Der PC ist Server, das Handy verbindet sich. Ein Mac als Mikrofon verhält sich wie ein Handy. TCP und UDP benutzen denselben Port (Standard 47130).
 Binärdaten in Text sind Base64url ohne Auffüllzeichen.
 
 ## Finden
@@ -27,10 +27,10 @@ TLS 1.3. Das Handy akzeptiert genau das Zertifikat aus dem QR-Code. Nachrichten 
 
 | Richtung | Nachricht |
 |---|---|
-| Handy | `hello`: `proto`, `device_id`, `name`, `muted`, dazu `pair_token` oder `secret` |
+| Handy | `hello`: `proto`, `device_id`, `name`, `muted`, `standby`, dazu `pair_token` oder `secret` |
 | PC | `welcome`: `name`, `udp_port`, `session`, `key`, `listen`, nach dem Koppeln `secret` |
 | PC | `listen`: `active`, sobald ein Programm zuhört oder damit aufhört |
-| PC | `error`: `code` = `unpaired`, `pairing_invalid`, `version`, `bad_request` |
+| PC | `error`: `code` = `unpaired`, `pairing_invalid`, `version`, `bad_request`, `busy` |
 | Handy | `ping` alle 2 s: `t`, `rtt_us` |
 | PC | `pong`: `t`, `latency_ms`, `loss_percent`, `in_use` |
 | Handy / PC | `muted` / `set_muted`: `muted` |
@@ -40,6 +40,10 @@ TLS 1.3. Das Handy akzeptiert genau das Zertifikat aus dem QR-Code. Nachrichten 
 Feld, nimmt es immer auf. Ältere Apps übergehen die Nachricht, darum bleibt es bei Version 1.
 
 Ohne Lebenszeichen gilt die Verbindung nach 7 s als beendet. Eine neue Anmeldung ersetzt die alte.
+
+Mit `standby` = `true` meldet sich ein Ersatzmikrofon an (seit 0.3): Ist ein anderes Gerät verbunden, lehnt der PC
+mit `busy` ab, und das Ersatzmikrofon fragt nach einigen Sekunden wieder. Eine Stummschaltung am PC bleibt bestehen,
+wenn es einspringt. Beim Koppeln gilt `standby` nicht. Ältere PCs übergehen das Feld und ersetzen immer.
 
 ## Audiopaket (UDP, 512 Byte)
 

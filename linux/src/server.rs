@@ -214,7 +214,7 @@ fn serve(shared: &Shared, mut connection: Connection) -> io::Result<()> {
             return Err(ErrorKind::TimedOut.into());
         }
     };
-    let FromPhone::Hello { proto, device_id, name, pair_token, secret, muted } = hello else {
+    let FromPhone::Hello { proto, device_id, name, pair_token, secret, muted, standby } = hello else {
         return connection.refuse("bad_request");
     };
     if proto != PROTO {
@@ -246,12 +246,19 @@ fn serve(shared: &Shared, mut connection: Connection) -> io::Result<()> {
         if !known {
             return connection.refuse("unpaired");
         }
+        // Ein Ersatzmikrofon nimmt niemandem den Platz weg, es fragt später wieder.
+        if standby && shared.phone.lock().unwrap().as_ref().is_some_and(|phone| phone.id != device_id) {
+            return connection.refuse("busy");
+        }
         None
     };
 
     let key = random::<32>();
     let session = u32::from_be_bytes(random());
-    shared.muted.store(muted, Relaxed);
+    // Springt ein Ersatzmikrofon von selbst ein, bleibt eine Stummschaltung am PC bestehen.
+    if muted || !standby {
+        shared.muted.store(muted, Relaxed);
+    }
     *shared.audio.lock().unwrap() =
         Some(AudioSession { cipher: AudioCipher::new(session, &key), replay: ReplayFilter::new() });
     // Ersetzt eine etwaige alte Sitzung; deren Thread bemerkt das und beendet sich.
