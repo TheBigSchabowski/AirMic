@@ -1,8 +1,13 @@
+[workspace]
+members = ["window"]
+
 [package]
 name = "airmic"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Android-Handy als kabelloses Mikrofon unter Linux (PipeWire)"
+license = "MIT"
+repository = "https://github.com/TheBigSchabowski/AirMic"
 
 [dependencies]
 base64 = "0.23.1"

@@ -76,7 +76,9 @@ pub struct Engine {
     input: Consumer<Packet>,
     stats: Arc<EngineStats>,
     muted: Arc<AtomicBool>,
-    mute_gain: f32,
+    /// Lautstärke als Faktor, als Bits eines f32.
+    volume: Arc<AtomicU32>,
+    gain: f32,
 
     slot_seq: Box<[u64; SLOTS]>,
     slots: Box<[[f32; FRAME]; SLOTS]>,
@@ -116,12 +118,18 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(input: Consumer<Packet>, stats: Arc<EngineStats>, muted: Arc<AtomicBool>) -> Self {
+    pub fn new(
+        input: Consumer<Packet>,
+        stats: Arc<EngineStats>,
+        muted: Arc<AtomicBool>,
+        volume: Arc<AtomicU32>,
+    ) -> Self {
         let mut engine = Engine {
             input,
             stats,
             muted,
-            mute_gain: 1.0,
+            volume,
+            gain: 1.0,
             slot_seq: Box::new([u64::MAX; SLOTS]),
             slots: Box::new([[0.0; FRAME]; SLOTS]),
             session: None,
@@ -175,13 +183,14 @@ impl Engine {
 
     /// Füllt `out` mit dem nächsten Stück Mono-Audio. Liefert ohne Handy Stille.
     pub fn fill(&mut self, out: &mut [f32]) {
-        let mute_target = if self.muted.load(Relaxed) { 0.0 } else { 1.0 };
+        let volume = f32::from_bits(self.volume.load(Relaxed));
+        let target = if self.muted.load(Relaxed) { 0.0 } else { volume };
+        // Rampe über 5 ms, damit Stummschalten und Lautstärke nicht knacken.
+        let step = volume.max(1.0) / FRAME as f32;
         for sample in out.iter_mut() {
             let value = self.next_resampled();
-            // Rampe über 5 ms, damit Stummschalten nicht knackt.
-            let step = 1.0 / FRAME as f32;
-            self.mute_gain += (mute_target - self.mute_gain).clamp(-step, step);
-            *sample = value * self.mute_gain;
+            self.gain += (target - self.gain).clamp(-step, step);
+            *sample = soft_limit(value * self.gain);
         }
     }
 
@@ -394,6 +403,17 @@ impl Engine {
     }
 }
 
+/// Oberhalb von 80 % sanft begrenzen statt hart abschneiden, wie in der App.
+fn soft_limit(value: f32) -> f32 {
+    const KNEE: f32 = 0.8;
+    let size = value.abs();
+    if size <= KNEE {
+        return value;
+    }
+    let over = (size - KNEE) / (1.0 - KNEE);
+    (KNEE + (1.0 - KNEE) * over / (1.0 + over)).copysign(value)
+}
+
 /// Fensterfunktion-gewichteter Sinc für Bruchteil-Verzögerungen zwischen zwei Samples.
 fn sinc_table() -> Box<[[f32; TAPS]; PHASES + 1]> {
     let mut table = Box::new([[0.0f32; TAPS]; PHASES + 1]);
@@ -451,6 +471,7 @@ mod tests {
         engine: Engine,
         stats: Arc<EngineStats>,
         muted: Arc<AtomicBool>,
+        volume: Arc<AtomicU32>,
         tx: Producer<Packet>,
         rng: Rng,
         now: f64,
@@ -471,10 +492,12 @@ mod tests {
             let (tx, rx) = RingBuffer::new(512);
             let stats = Arc::new(EngineStats::default());
             let muted = Arc::new(AtomicBool::new(false));
+            let volume = Arc::new(AtomicU32::new(1f32.to_bits()));
             Sim {
-                engine: Engine::new(rx, stats.clone(), muted.clone()),
+                engine: Engine::new(rx, stats.clone(), muted.clone(), volume.clone()),
                 stats,
                 muted,
+                volume,
                 tx,
                 rng: Rng(0x1234_5678_9abc_def1),
                 now: 1e9,
@@ -688,6 +711,21 @@ mod tests {
         let audio = sim.run(1.0);
         assert!(max_step(&audio) < 0.035);
         assert!(audio[QUANTUM * 4..].iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn volume_scales_without_clipping() {
+        let peak = |audio: &[f32]| audio.iter().fold(0f32, |peak, s| peak.max(s.abs()));
+        let mut sim = Sim::new();
+        sim.run(5.0);
+        let normal = peak(&sim.run(1.0));
+        sim.volume.store(0.5f32.to_bits(), Relaxed);
+        sim.run(0.5);
+        assert!((peak(&sim.run(1.0)) / normal - 0.5).abs() < 0.02);
+        sim.volume.store(8f32.to_bits(), Relaxed);
+        sim.run(0.5);
+        let loud = peak(&sim.run(1.0));
+        assert!(loud > 0.9 && loud < 1.0, "{loud}");
     }
 
     #[test]

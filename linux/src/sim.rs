@@ -94,31 +94,49 @@ pub fn run(code: &str, seconds: u64) -> io::Result<()> {
     send(&mut tls, hello)?;
     let mut line = String::new();
     tls.read_line(&mut line)?;
-    let FromPc::Welcome { session, key, udp_port, .. } = serde_json::from_str(&line)? else {
+    let FromPc::Welcome { session, key, udp_port, mut listen, .. } = serde_json::from_str(&line)? else {
         return Err(io::Error::other(line));
     };
+    line.clear();
     let key: [u8; 32] = unb64(&key).and_then(|k| k.try_into().ok()).ok_or(io::ErrorKind::InvalidData)?;
     let cipher = AudioCipher::new(session, &key);
     let udp = UdpSocket::bind("0.0.0.0:0")?;
     udp.connect(("127.0.0.1", udp_port))?;
+    tls.get_ref().sock.set_nonblocking(true)?;
 
     let start = Instant::now();
-    for seq in 0..seconds * 200 {
-        let due = Duration::from_millis(seq * 5);
+    let mut seq = 0u64;
+    for tick in 0..seconds * 200 {
+        let due = Duration::from_millis(tick * 5);
         std::thread::sleep(due.saturating_sub(start.elapsed()));
-        let samples = std::array::from_fn(|i| {
-            let t = (seq * FRAME as u64 + i as u64) as f64 / RATE as f64;
-            ((std::f64::consts::TAU * 440.0 * t).sin() * 16000.0) as i16
-        });
-        if seq % 100 != 99 {
-            udp.send(&cipher.seal(seq, &samples))?;
+        match tls.read_line(&mut line) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(_) => {
+                print!("{:.2} s: {line}", start.elapsed().as_secs_f32());
+                match serde_json::from_str(&line)? {
+                    FromPc::Listen { active } => listen = active,
+                    FromPc::Bye { .. } => return Ok(()),
+                    _ => {}
+                }
+                line.clear();
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            Err(error) => return Err(error),
         }
-        if seq % 400 == 399 {
+        // Wie die App: Hört niemand zu, bleibt das Mikrofon aus und es geht nichts übers Netz.
+        if listen {
+            let samples = std::array::from_fn(|i| {
+                let t = (seq * FRAME as u64 + i as u64) as f64 / RATE as f64;
+                ((std::f64::consts::TAU * 440.0 * t).sin() * 16000.0) as i16
+            });
+            if seq % 100 != 99 {
+                udp.send(&cipher.seal(seq, &samples))?;
+            }
+            seq += 1;
+        }
+        if tick % 400 == 399 {
             let t = start.elapsed().as_micros() as i64;
             send(&mut tls, FromPhone::Ping { t, rtt_us: 0 })?;
-            line.clear();
-            tls.read_line(&mut line)?;
-            print!("{line}");
         }
     }
     send(&mut tls, FromPhone::Bye)

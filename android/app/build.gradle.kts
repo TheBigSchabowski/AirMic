@@ -12,16 +12,16 @@ val releaseKey = file("${System.getProperty("user.home")}/.android/airmic-releas
 val releasePass = file("${System.getProperty("user.home")}/.android/airmic-release.pass")
 
 android {
-    namespace = "com.example.airmic"
+    namespace = "de.privat.airmic"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.airmic"
+        applicationId = "de.privat.airmic"
         // 29 = Android 10, ab da spricht das System selbst TLS 1.3.
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {

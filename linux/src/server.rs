@@ -2,7 +2,7 @@
 
 use crate::engine::Packet;
 use crate::protocol::*;
-use crate::shared::{AudioSession, Phone, Shared, host_name, now_ns};
+use crate::shared::{AudioSession, Phone, Shared, clean_name, host_name, now_ns};
 use crate::store::{Paired, sha256};
 use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -18,6 +18,10 @@ const MAX_LINE: usize = 8 * 1024;
 const LOGIN_TIME: Duration = Duration::from_secs(8);
 const PHONE_TIMEOUT: Duration = Duration::from_secs(7);
 const MAX_CONNECTIONS: usize = 16;
+/// So oft schaut eine Verbindung nach, ob sich am PC etwas geändert hat.
+const POLL: Duration = Duration::from_millis(100);
+/// Schneller, solange das Handymikrofon auf ein Programm wartet: Diese Zeit fehlt am Satzanfang.
+const POLL_IDLE: Duration = Duration::from_millis(20);
 
 pub fn start(shared: Arc<Shared>, packets: rtrb::Producer<Packet>) -> io::Result<()> {
     let port = shared.store.config().port;
@@ -118,7 +122,7 @@ fn receive(shared: Arc<Shared>, socket: UdpSocket, mut packets: rtrb::Producer<P
         }
         shared.received.fetch_add(1, Relaxed);
         let peak = samples.iter().map(|s| s.unsigned_abs() as u32).max().unwrap_or(0);
-        shared.peak.fetch_max(peak, Relaxed);
+        shared.meter(peak as f32 / 32768.0);
         // Voll ist die Schlange nur, wenn gerade niemand aufnimmt.
         let _ = packets.push(Packet { session: session.cipher.session, seq, arrival_ns, samples });
     }
@@ -160,13 +164,13 @@ struct Connection {
 impl Connection {
     fn new(stream: TcpStream, config: Arc<ServerConfig>) -> io::Result<Self> {
         stream.set_nodelay(true)?;
-        stream.set_read_timeout(Some(Duration::from_millis(100)))?;
+        stream.set_read_timeout(Some(POLL))?;
         stream.set_write_timeout(Some(Duration::from_secs(3)))?;
         let session = ServerConnection::new(config).map_err(io::Error::other)?;
         Ok(Connection { tls: StreamOwned::new(session, stream), pending: Vec::new() })
     }
 
-    /// Nächste Nachricht, oder `None`, wenn innerhalb von rund 100 ms keine kam.
+    /// Nächste Nachricht, oder `None`, wenn innerhalb der Wartezeit keine kam.
     fn receive(&mut self) -> io::Result<Option<FromPhone>> {
         loop {
             if let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
@@ -219,18 +223,21 @@ fn serve(shared: &Shared, mut connection: Connection) -> io::Result<()> {
     if device_id.is_empty() || device_id.len() > 64 {
         return connection.refuse("bad_request");
     }
-    let name: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
+    let name = clean_name(&name);
 
     let new_secret = if let Some(token) = pair_token {
         if !shared.redeem_pairing(&token) {
             return connection.refuse("pairing_invalid");
         }
         let secret = b64(&random::<32>());
-        let device =
-            Paired { id: device_id.clone(), name: name.clone(), secret_sha256: sha256(secret.as_bytes()) };
-        shared.store.update(|config| {
-            config.paired.retain(|p| p.id != device.id);
-            config.paired.push(device);
+        let secret_sha256 = sha256(secret.as_bytes());
+        shared.store.update(|config| match config.paired.iter_mut().find(|p| p.id == device_id) {
+            // Neu gekoppelt: Name und Lautstärke behalten, das alte Geheimnis gilt nicht mehr.
+            Some(known) => known.secret_sha256 = secret_sha256,
+            None => {
+                let (id, name) = (device_id.clone(), name.clone());
+                config.paired.push(Paired { id, name, secret_sha256, gain_db: 0.0 });
+            }
         });
         Some(secret)
     } else {
@@ -249,6 +256,8 @@ fn serve(shared: &Shared, mut connection: Connection) -> io::Result<()> {
         Some(AudioSession { cipher: AudioCipher::new(session, &key), replay: ReplayFilter::new() });
     // Ersetzt eine etwaige alte Sitzung; deren Thread bemerkt das und beendet sich.
     *shared.phone.lock().unwrap() = Some(Phone { session, id: device_id, name });
+    shared.apply_volume();
+    let listen = shared.listening();
     let result = connection
         .send(&FromPc::Welcome {
             name: host_name(),
@@ -256,8 +265,9 @@ fn serve(shared: &Shared, mut connection: Connection) -> io::Result<()> {
             session,
             key: b64(&key),
             secret: new_secret,
+            listen,
         })
-        .and_then(|()| talk(shared, &mut connection, session, muted));
+        .and_then(|()| talk(shared, &mut connection, session, muted, listen));
 
     let mut phone = shared.phone.lock().unwrap();
     if phone.as_ref().is_some_and(|phone| phone.session == session) {
@@ -268,7 +278,14 @@ fn serve(shared: &Shared, mut connection: Connection) -> io::Result<()> {
     result
 }
 
-fn talk(shared: &Shared, connection: &mut Connection, session: u32, muted: bool) -> io::Result<()> {
+fn talk(
+    shared: &Shared,
+    connection: &mut Connection,
+    session: u32,
+    muted: bool,
+    mut listen: bool,
+) -> io::Result<()> {
+    connection.tls.sock.set_read_timeout(Some(if listen { POLL } else { POLL_IDLE }))?;
     let mut phone_muted = muted;
     let mut last_seen = Instant::now();
     let mut counted = (shared.engine.played.load(Relaxed), shared.engine.lost.load(Relaxed));
@@ -310,6 +327,12 @@ fn talk(shared: &Shared, connection: &mut Connection, session: u32, muted: bool)
         }
         if !shared.store.config().paired.iter().any(|p| p.id == id) {
             return connection.send(&FromPc::Bye { code: "unpaired".into() });
+        }
+        let wanted = shared.listening();
+        if wanted != listen {
+            listen = wanted;
+            connection.send(&FromPc::Listen { active: listen })?;
+            connection.tls.sock.set_read_timeout(Some(if listen { POLL } else { POLL_IDLE }))?;
         }
         let muted = shared.muted.load(Relaxed);
         if muted != phone_muted {

@@ -1,4 +1,4 @@
-package com.example.airmic
+package de.privat.airmic
 
 import android.annotation.SuppressLint
 import android.media.AudioFormat
@@ -9,13 +9,13 @@ import kotlin.math.abs
 import kotlin.math.pow
 
 /**
- * Nimmt auf und reicht 5-ms-Blöcke weiter. Bei Stummschaltung wird die Aufnahme wirklich
+ * Nimmt auf und reicht 5-ms-Blöcke weiter. Beginnt pausiert. In der Pause ist die Aufnahme wirklich
  * angehalten, dann erlischt auch die Mikrofon-Anzeige von Android.
  */
 class Recorder(private val onFrame: (ShortArray) -> Unit, private val onError: (String?) -> Unit) {
     @Volatile private var running = true
     private val lock = Object()
-    @Volatile private var paused = false
+    @Volatile private var paused = true
 
     private val worker = thread(name = "airmic-audio") {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)

@@ -1,4 +1,4 @@
-package com.example.airmic
+package de.privat.airmic
 
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -11,9 +11,14 @@ data class MicState(
     val latencyMs: Float? = null,
     val lossPercent: Float = 0f,
     val inUse: Boolean = false,
+    /** Der PC will Ton. Sonst bleibt das Mikrofon zu, bis dort ein Programm zuhört. */
+    val listening: Boolean = false,
     /** Grund, warum AirMic nicht weiterkommt; für die Anzeige. */
     val problem: String? = null,
-)
+) {
+    /** Nur dann ist das Mikrofon wirklich offen. */
+    val recording get() = link == Link.Connected && listening && !muted
+}
 
 /** Verbindet Dienst und Oberfläche, die im selben Prozess laufen. */
 object Mic {

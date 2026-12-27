@@ -1,4 +1,4 @@
-package com.example.airmic
+package de.privat.airmic
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -107,9 +107,13 @@ class MicService : Service() {
             onFrame = { samples -> connection?.sendAudio(samples) },
             onError = { problem -> Mic.state.update { it.copy(problem = problem) } },
         )
+        // Eine Stelle entscheidet, ob das Mikrofon offen ist.
+        scope.launch {
+            Mic.state.map { it.recording }.distinctUntilChanged().collect { recorder?.setPaused(!it) }
+        }
         scope.launch { stayConnected() }
         scope.launch {
-            Mic.state.map { Triple(it.link, it.muted, it.pcName) }.distinctUntilChanged().collect {
+            Mic.state.map { listOf(it.link, it.muted, it.listening, it.pcName) }.distinctUntilChanged().collect {
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
             }
         }
@@ -143,7 +147,7 @@ class MicService : Service() {
                     }
                     currentCoroutineContext().ensureActive()
                 }
-                Mic.state.update { it.copy(link = Link.Searching, latencyMs = null, inUse = false) }
+                Mic.state.update { it.copy(link = Link.Searching, latencyMs = null, inUse = false, listening = false) }
                 // Weiter, sobald WLAN oder PC auftauchen, spätestens nach der Pause.
                 withTimeoutOrNull(pause) {
                     coroutineScope {
@@ -189,7 +193,7 @@ class MicService : Service() {
 
     private suspend fun talk(open: PcConnection) = coroutineScope {
         connection = open
-        Mic.state.update { it.copy(link = Link.Connected, pcName = open.pcName, problem = null) }
+        Mic.state.update { it.copy(link = Link.Connected, pcName = open.pcName, problem = null, listening = open.listen) }
         val pings = launch {
             var rtt = 0L
             launch {
@@ -215,6 +219,10 @@ class MicService : Service() {
                             )
                         }
                     }
+                    "listen" -> {
+                        val active = message.getBoolean("active")
+                        Mic.state.update { it.copy(listening = active) }
+                    }
                     "set_muted" -> setMuted(message.getBoolean("muted"), tellPc = false)
                     "bye" -> throw Refused(message.getString("code"))
                 }
@@ -230,7 +238,6 @@ class MicService : Service() {
 
     private fun setMuted(muted: Boolean, tellPc: Boolean) {
         Mic.state.update { it.copy(muted = muted) }
-        recorder?.setPaused(muted)
         if (tellPc) {
             scope.launch {
                 runCatching { connection?.send(JSONObject().put("type", "muted").put("muted", muted)) }
@@ -271,7 +278,8 @@ class MicService : Service() {
         val app = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val title = when {
             state.muted -> "Stummgeschaltet"
-            state.link == Link.Connected -> "Mikrofon an"
+            state.recording -> "Mikrofon an"
+            state.link == Link.Connected -> "Bereit, Mikrofon aus"
             else -> "Sucht den PC"
         }
         NotificationCompat.Builder(this, CHANNEL)

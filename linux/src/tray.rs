@@ -1,12 +1,12 @@
 //! Tray-Symbol (StatusNotifierItem). GNOME braucht dafür die AppIndicator-Erweiterung.
 
+use crate::launch;
 use crate::protocol::{b64, random};
 use crate::shared::{Shared, Status};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{CheckmarkItem, StandardItem, Submenu};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -44,7 +44,7 @@ fn visible(shared: &Shared) -> Status {
     let mut status = shared.status();
     status.latency_ms = (status.latency_ms / 5.0).round() * 5.0;
     status.loss_percent = status.loss_percent.round();
-    status.level_percent = 0;
+    status.level_percent = 0.0;
     status.buffer_target_ms = 0.0;
     status.clock_drift_ppm = 0;
     status.packets_received = 0;
@@ -86,7 +86,12 @@ impl Tray {
 }
 
 impl ksni::Tray for Tray {
-    const MENU_ON_ACTIVATE: bool = true;
+    const MENU_ON_ACTIVATE: bool = false;
+
+    /// Linksklick. Das Menü liegt auf der rechten Maustaste.
+    fn activate(&mut self, _x: i32, _y: i32, token: Option<String>) {
+        open_window(&[], token);
+    }
 
     fn id(&self) -> String {
         "airmic".into()
@@ -107,7 +112,18 @@ impl ksni::Tray for Tray {
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         let status = &self.status;
         let info = |label: String| StandardItem { label, enabled: false, ..Default::default() }.into();
-        let mut items = vec![info(self.headline())];
+        let mut items = vec![
+            StandardItem {
+                label: "AirMic öffnen".into(),
+                activate: Box::new(|_: &mut Self, _| {
+                    open_window(&[], None);
+                }),
+                ..Default::default()
+            }
+            .into(),
+            ksni::MenuItem::Separator,
+            info(self.headline()),
+        ];
         if status.phone.is_some() {
             items.push(info(format!(
                 "Latenz ca. {:.0} ms · Verlust {:.0} %",
@@ -146,6 +162,10 @@ impl ksni::Tray for Tray {
                 label: "Handy koppeln …".into(),
                 enabled: status.enabled,
                 activate: Box::new(|tray: &mut Self, _| {
+                    if open_window(&["--pair"], None) {
+                        return;
+                    }
+                    // Ohne Fenster (z. B. nur das Programm kopiert) hilft der Browser aus.
                     let code = tray.shared.start_pairing();
                     std::thread::spawn(move || {
                         if let Err(error) = show_code(&code) {
@@ -164,10 +184,10 @@ impl ksni::Tray for Tray {
                     submenu: status
                         .paired
                         .iter()
-                        .map(|(id, name)| {
-                            let id = id.clone();
+                        .map(|device| {
+                            let id = device.id.clone();
                             StandardItem {
-                                label: name.clone(),
+                                label: device.name.clone(),
                                 activate: Box::new(move |tray: &mut Self, _| {
                                     tray.act(|shared| shared.unpair(&id))
                                 }),
@@ -184,9 +204,9 @@ impl ksni::Tray for Tray {
         items.push(
             CheckmarkItem {
                 label: "Beim Anmelden starten".into(),
-                checked: autostart_file().exists(),
+                checked: status.autostart,
                 activate: Box::new(|tray: &mut Self, _| {
-                    if let Err(error) = toggle_autostart() {
+                    if let Err(error) = launch::set_autostart(!launch::autostart()) {
                         eprintln!("Autostart nicht geändert: {error}");
                     }
                     tray.act(|_| {});
@@ -208,22 +228,8 @@ impl ksni::Tray for Tray {
     }
 }
 
-fn autostart_file() -> PathBuf {
-    crate::store::config_home().join("autostart/airmic.desktop")
-}
-
-fn toggle_autostart() -> std::io::Result<()> {
-    let path = autostart_file();
-    if path.exists() {
-        return std::fs::remove_file(path);
-    }
-    std::fs::create_dir_all(path.parent().expect("hat einen Ordner"))?;
-    let program = std::env::current_exe()?;
-    let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=AirMic\nComment=Handy als kabelloses Mikrofon\nExec=\"{}\" run\nIcon=audio-input-microphone\nX-GNOME-Autostart-enabled=true\n",
-        program.display()
-    );
-    std::fs::write(path, entry)
+fn open_window(arguments: &[&str], token: Option<String>) -> bool {
+    launch::open_window(arguments, token).inspect_err(|error| eprintln!("Fenster nicht geöffnet: {error}")).is_ok()
 }
 
 /// Zeigt den QR-Code im Browser. Der Umweg über 127.0.0.1 ist nötig, weil Snap- und
